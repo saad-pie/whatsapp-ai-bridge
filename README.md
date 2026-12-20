@@ -1,93 +1,147 @@
-# whatsapp-ai-bridge
+# WhatsApp AI Bridge
 
+A small Node.js service that connects a WhatsApp account to the Kilo AI gateway. It runs as a container, exposes a protected QR-pairing page, and replies to selected incoming WhatsApp messages.
 
+> **Status:** The initial application files are committed. A live Back4App deployment and end-to-end WhatsApp pairing have not yet been verified.
 
-## Getting started
+## Features
 
-To make it easy for you to get started with GitLab, here's a list of recommended next steps.
+- WhatsApp Web connection using Baileys.
+- Browser-based QR pairing at a token-protected route.
+- AI replies through Kilo's `kilo-auto/free` model route; no Kilo API key or Authorization header is configured by this app.
+- Trigger replies with the `!ai ` prefix, or allow one sender to message without the prefix.
+- Keeps a short in-memory conversation history per chat.
+- Reconnects after ordinary connection drops and persists WhatsApp session credentials when the storage directory is persistent.
+- Lightweight Express health endpoint at `/`.
 
-Already a pro? Just edit this README.md and make it your own. Want to make it easy? [Use the template at the bottom](#editing-this-readme)!
+## Requirements
 
-## Add your files
+- A container host, such as Back4App Containers.
+- Node.js 20 or newer if running locally.
+- Persistent writable storage for the WhatsApp session directory.
+- A WhatsApp account that you can link using WhatsApp's **Linked devices** feature.
 
-* [Create](https://docs.gitlab.com/user/project/repository/web_editor/#create-a-file) or [upload](https://docs.gitlab.com/user/project/repository/web_editor/#upload-a-file) files
-* [Add files using the command line](https://docs.gitlab.com/topics/git/add_files/#add-files-to-a-git-repository) or push an existing Git repository with the following command:
+## Configuration
 
+Set these environment variables in your container host:
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `PORT` | `3080` | HTTP server port. |
+| `QR_TOKEN` | `changeme123` | Secret required to open the QR page and QR image endpoint. Set a long, unique secret before exposing the service. |
+| `ALLOWED_NUMBER` | *(empty)* | Optional sender phone number allowed to chat without the `!ai ` prefix. Use the full international number with country code; non-digits are stripped. |
+| `AUTH_DIR` | `/data/whatsapp-auth` | Directory used to store WhatsApp login credentials. Mount persistent storage here. |
+
+**Important:** Never deploy with the default `QR_TOKEN`. Anyone who obtains the token can view the pairing QR while it is available. Keep the token private and use HTTPS.
+
+If `ALLOWED_NUMBER` is empty, messages are only handled when they begin with `!ai `. If it is set, messages from that sender are also handled without the prefix.
+
+## Deploying to Back4App
+
+1. Create a Back4App Container deployment from this GitLab repository:
+   [steveai-group/whatsapp-ai-bridge](https://gitlab.com/steveai-group/whatsapp-ai-bridge).
+2. Use the repository's `Dockerfile` to build the container.
+3. Configure the environment variables above. Set a strong `QR_TOKEN`.
+4. Configure persistent storage so that the container path `/data` survives restarts. The app stores its WhatsApp session under `/data/whatsapp-auth` by default.
+5. Ensure the platform routes HTTP traffic to port `3080` (or passes the selected port through `PORT`).
+6. Deploy and open the service's HTTPS URL.
+
+The Docker image uses Node 20 Alpine and sets Node's heap limit to 192 MB. The container listens on `0.0.0.0`.
+
+## Pairing WhatsApp
+
+1. Open:
+
+   ```text
+   https://YOUR-APP-URL/qr?token=YOUR_QR_TOKEN
+   ```
+
+2. In WhatsApp on your phone, open **Settings → Linked devices → Link a device**.
+3. Scan the QR code shown on the page.
+4. Keep the persistent `/data` storage attached. The saved session should allow the service to reconnect without scanning again after a normal restart.
+
+The QR page refreshes the QR image automatically. The QR image endpoint is also protected by the same token. When WhatsApp is already connected or no QR is available, the image endpoint responds with HTTP 204.
+
+If WhatsApp reports that the session has been logged out, the service will not automatically pair again. Remove the old persisted auth data from `AUTH_DIR`, restart the service, and scan a newly generated QR code.
+
+## Using the bot
+
+Send a WhatsApp message beginning with `!ai `:
+
+```text
+!ai Explain photosynthesis in simple terms.
 ```
-cd existing_repo
-git remote add origin https://gitlab.com/steveai-group/whatsapp-ai-bridge.git
-git branch -M main
-git push -uf origin main
+
+If `ALLOWED_NUMBER` is configured, that sender can send a normal message without the prefix. Other senders still need the prefix.
+
+The service ignores its own outgoing messages and WhatsApp status broadcasts. Text, extended text, and image/video captions are considered as message content. Long AI replies are split into smaller WhatsApp messages.
+
+## HTTP endpoints
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/` | Basic health check; returns `200 OK`. |
+| `GET` | `/qr?token=...` | Protected HTML pairing page. |
+| `GET` | `/qr/image?token=...` | Protected QR image; returns `204` when no QR is available. |
+
+The QR endpoints require the exact `QR_TOKEN` query parameter and send no-cache headers.
+
+## Run locally
+
+Install dependencies and start the service:
+
+```bash
+npm install
+QR_TOKEN="replace-with-a-long-random-secret" npm start
 ```
 
-## Integrate with your tools
+For local use, make sure the configured `AUTH_DIR` is writable. To use the default path:
 
-* [Set up project integrations](https://gitlab.com/steveai-group/whatsapp-ai-bridge/-/settings/integrations)
+```bash
+mkdir -p /data/whatsapp-auth
+```
 
-## Collaborate with your team
+Then open `http://localhost:3080/qr?token=YOUR_QR_TOKEN` and pair WhatsApp as described above.
 
-* [Invite team members and collaborators](https://docs.gitlab.com/user/project/members/)
-* [Create a new merge request](https://docs.gitlab.com/user/project/merge_requests/creating_merge_requests/)
-* [Automatically close issues from merge requests](https://docs.gitlab.com/user/project/issues/managing_issues/#closing-issues-automatically)
-* [Enable merge request approvals](https://docs.gitlab.com/user/project/merge_requests/approvals/)
-* [Set auto-merge](https://docs.gitlab.com/user/project/merge_requests/auto_merge/)
+Alternatively, build and run the Docker image:
 
-## Test and Deploy
+```bash
+docker build -t whatsapp-ai-bridge .
+docker run --rm -p 3080:3080 \
+  -e QR_TOKEN="replace-with-a-long-random-secret" \
+  -v whatsapp-auth:/data \
+  whatsapp-ai-bridge
+```
 
-Use the built-in continuous integration in GitLab.
+## AI gateway and message handling
 
-* [Get started with GitLab CI/CD](https://docs.gitlab.com/ci/quick_start/)
-* [Analyze your code for known vulnerabilities with Static Application Security Testing (SAST)](https://docs.gitlab.com/user/application_security/sast/)
-* [Deploy to Kubernetes, Amazon EC2, or Amazon ECS using Auto Deploy](https://docs.gitlab.com/topics/autodevops/requirements/)
-* [Use pull-based deployments for improved Kubernetes management](https://docs.gitlab.com/user/clusters/agent/)
-* [Set up protected environments](https://docs.gitlab.com/ci/environments/protected_environments/)
+The service sends prompts to:
 
-***
+```text
+https://ai-gateway.kilo.ai/api/v1/chat/completions
+```
 
-# Editing this README
+It requests the `kilo-auto/free` model route, uses non-streaming responses, limits generated output to 600 tokens, and applies a 25-second request timeout. No gateway API key is configured in this project.
 
-When you're ready to make this README your own, just edit this file and use the handy template below (or feel free to structure it however you want - this is just a starting point!). Thanks to [makeareadme.com](https://www.makeareadme.com/) for this template.
+**Privacy note:** Messages selected for AI processing, along with the short in-memory chat context, are sent to the Kilo gateway to generate replies. Do not use this bridge for confidential or sensitive conversations unless you have reviewed the relevant service privacy terms and are comfortable with that data flow.
 
-## Suggestions for a good README
+## Operational notes
 
-Every project is different, so consider which of these sections apply to yours. The sections used in the template are suggestions for most open source projects. Also keep in mind that while a README can be too long and detailed, too long is better than too short. If you think your README is too long, consider utilizing another form of documentation rather than cutting out information.
+- Conversation history is held in memory; it is not durable and is cleared when the process restarts.
+- The app retains up to six history entries per chat and up to 100 chat histories.
+- WhatsApp authentication is stored separately in `AUTH_DIR`; persistent storage is important to avoid repeated pairing.
+- The app attempts to reconnect after non-logout disconnects.
+- This project does not currently include a test suite or automated CI pipeline.
 
-## Name
-Choose a self-explaining name for your project.
+## Troubleshooting
 
-## Description
-Let people know what your project can do specifically. Provide context and add a link to any reference visitors might be unfamiliar with. A list of Features or a Background subsection can also be added here. If there are alternatives to your project, this is a good place to list differentiating factors.
+- **The health URL does not respond:** Check that the container is running and that the platform routes traffic to the configured `PORT`.
+- **The QR page says unauthorized:** Check the `QR_TOKEN` value in the URL.
+- **No QR appears:** Check the container logs for WhatsApp connection errors and confirm the service can write to `AUTH_DIR`.
+- **The bot does not answer:** Confirm the message starts with `!ai `, or verify that `ALLOWED_NUMBER` matches the sender's full international number.
+- **AI replies fail:** Check the container logs and the Kilo gateway response. Requests time out after 25 seconds.
+- **It asks to pair after every restart:** Verify that `/data` is mounted as persistent storage and that `AUTH_DIR` points inside it.
 
-## Badges
-On some READMEs, you may see small images that convey metadata, such as whether or not all the tests are passing for the project. You can use Shields to add some to your README. Many services also have instructions for adding a badge.
+## Repository
 
-## Visuals
-Depending on what you are making, it can be a good idea to include screenshots or even a video (you'll frequently see GIFs rather than actual videos). Tools like ttygif can help, but check out Asciinema for a more sophisticated method.
-
-## Installation
-Within a particular ecosystem, there may be a common way of installing things, such as using Yarn, NuGet, or Homebrew. However, consider the possibility that whoever is reading your README is a novice and would like more guidance. Listing specific steps helps remove ambiguity and gets people to using your project as quickly as possible. If it only runs in a specific context like a particular programming language version or operating system or has dependencies that have to be installed manually, also add a Requirements subsection.
-
-## Usage
-Use examples liberally, and show the expected output if you can. It's helpful to have inline the smallest example of usage that you can demonstrate, while providing links to more sophisticated examples if they are too long to reasonably include in the README.
-
-## Support
-Tell people where they can go to for help. It can be any combination of an issue tracker, a chat room, an email address, etc.
-
-## Roadmap
-If you have ideas for releases in the future, it is a good idea to list them in the README.
-
-## Contributing
-State if you are open to contributions and what your requirements are for accepting them.
-
-For people who want to make changes to your project, it's helpful to have some documentation on how to get started. Perhaps there is a script that they should run or some environment variables that they need to set. Make these steps explicit. These instructions could also be useful to your future self.
-
-You can also document commands to lint the code or run tests. These steps help to ensure high code quality and reduce the likelihood that the changes inadvertently break something. Having instructions for running tests is especially helpful if it requires external setup, such as starting a Selenium server for testing in a browser.
-
-## Authors and acknowledgment
-Show your appreciation to those who have contributed to the project.
-
-## License
-For open source projects, say how it is licensed.
-
-## Project status
-If you have run out of energy or time for your project, put a note at the top of the README saying that development has slowed down or stopped completely. Someone may choose to fork your project or volunteer to step in as a maintainer or owner, allowing your project to keep going. You can also make an explicit request for maintainers.
+[GitLab repository](https://gitlab.com/steveai-group/whatsapp-ai-bridge)
