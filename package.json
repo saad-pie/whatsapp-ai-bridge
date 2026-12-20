@@ -1,0 +1,19 @@
+{
+  "name": "whatsapp-ai-bridge",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Lightweight WhatsApp AI bridge for Back4App Containers",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@whiskeysockets/baileys": "^6.7.21",
+    "express": "^4.21.2",
+    "pino": "^9.6.0",
+    "qrcode": "^1.5.4"
+  }
+}
